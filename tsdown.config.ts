@@ -6,6 +6,7 @@ import { transform } from 'lightningcss'
 const PLUGIN_ID = 'dsh-workspace-view'
 const CSS_PREFIX = '\0dsh-workspace-view-css:'
 const CSS_SUFFIX = '.mjs'
+const cssFiles = new Map<string, string>()
 const CLIENT_EXTERNALS = [
   'react',
   'react/jsx-runtime',
@@ -53,15 +54,18 @@ const clientConfig: UserConfig = {
     resolveId(source: string, importer: string | undefined) {
       if (!source.endsWith('.module.css')) return null
       const path = importer === undefined ? source : resolve(dirname(importer), source)
-      return CSS_PREFIX + path + CSS_SUFFIX
+      const id = CSS_PREFIX + source + CSS_SUFFIX
+      cssFiles.set(id, path)
+      return id
     },
     async load(id: string) {
       if (!id.startsWith(CSS_PREFIX)) return null
-      const path = id.slice(CSS_PREFIX.length, -CSS_SUFFIX.length)
+      const path = cssFiles.get(id)
+      if (path === undefined) throw new Error(`Missing CSS source for ${id}`)
       this.addWatchFile(path)
       const source = await readFile(path)
       const { code, exports } = transform({
-        filename: path,
+        filename: basename(path),
         code: source,
         cssModules: { pattern: '[hash]_[local]' },
         minify: true,
