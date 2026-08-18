@@ -1,0 +1,9 @@
+- insert:
+    - id: workspace-view
+      name: dsh-workspace-view
+      config:
+        maxEntries: 500
+        maxScannedEntries: 10000
+        ignoredNames:
+          - .git
+          - node_modules

@@ -1,0 +1,61 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: link:../deepseek-harness/vendor/cordis
+        version: link:../deepseek-harness/vendor/cordis
+      '@deepseek-ai/dsh-client-locale':
+        specifier: link:../deepseek-harness/packages/client/locale
+        version: link:../deepseek-harness/packages/client/locale
+      '@deepseek-ai/dsh-client-runtime':
+        specifier: link:../deepseek-harness/packages/client/runtime
+        version: link:../deepseek-harness/packages/client/runtime
+      '@deepseek-ai/dsh-client-ui-layout':
+        specifier: link:../deepseek-harness/packages/client/ui-layout
+        version: link:../deepseek-harness/packages/client/ui-layout
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: link:../deepseek-harness/packages/client/ui-primitives
+        version: link:../deepseek-harness/packages/client/ui-primitives
+      '@deepseek-ai/dsh-client-ui-slots':
+        specifier: link:../deepseek-harness/packages/client/ui-slots
+        version: link:../deepseek-harness/packages/client/ui-slots
+      '@deepseek-ai/dsh-host-webserver':
+        specifier: link:../deepseek-harness/packages/host/webserver
+        version: link:../deepseek-harness/packages/host/webserver
+      '@deepseek-ai/dsh-session':
+        specifier: link:../deepseek-harness/packages/core/session
+        version: link:../deepseek-harness/packages/core/session
+      '@deepseek-ai/schemastery':
+        specifier: link:../deepseek-harness/vendor/schemastery
+        version: link:../deepseek-harness/vendor/schemastery
+      '@types/node':
+        specifier: link:../deepseek-harness/node_modules/@types/node
+        version: link:../deepseek-harness/node_modules/@types/node
+      '@types/react':
+        specifier: link:../deepseek-harness/node_modules/.pnpm/@types+react@18.3.31/node_modules/@types/react
+        version: link:../deepseek-harness/node_modules/.pnpm/@types+react@18.3.31/node_modules/@types/react
+      lightningcss:
+        specifier: link:../deepseek-harness/node_modules/lightningcss
+        version: link:../deepseek-harness/node_modules/lightningcss
+      react:
+        specifier: link:../deepseek-harness/node_modules/.pnpm/react@18.3.1/node_modules/react
+        version: link:../deepseek-harness/node_modules/.pnpm/react@18.3.1/node_modules/react
+      react-dom:
+        specifier: link:../deepseek-harness/node_modules/.pnpm/react-dom@18.3.1_react@18.3.1/node_modules/react-dom
+        version: link:../deepseek-harness/node_modules/.pnpm/react-dom@18.3.1_react@18.3.1/node_modules/react-dom
+      tsdown:
+        specifier: link:../deepseek-harness/node_modules/tsdown
+        version: link:../deepseek-harness/node_modules/tsdown
+      typescript:
+        specifier: link:../deepseek-harness/node_modules/typescript
+        version: link:../deepseek-harness/node_modules/typescript
+      vitest:
+        specifier: link:../deepseek-harness/node_modules/vitest
+        version: link:../deepseek-harness/node_modules/vitest
