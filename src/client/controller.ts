@@ -1,10 +1,8 @@
-import type { ElementType } from 'react'
-
 export interface PanelSnapshot {
   open: boolean
 }
 
-/** Tiny plugin-local observable joining the footer trigger and overlay panel. */
+/** Plugin-local observable controlling the right-side file drawer. */
 export class WorkspacePanelController {
   private snapshot: PanelSnapshot = { open: true }
   private readonly listeners = new Set<() => void>()
@@ -20,5 +18,3 @@ export class WorkspacePanelController {
     for (const listener of this.listeners) listener()
   }
 }
-
-export type IconComponent = ElementType<{ size?: number; className?: string }>

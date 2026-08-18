@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Context } from '@deepseek-ai/cordis';
 import Schema from '@deepseek-ai/schemastery';
 export declare const name = "workspace-view";
@@ -27,5 +28,8 @@ export declare function resolveWorkspaceDirectory(rootInput: string, pathInput?:
 }>;
 /** List one directory level, sorting directories before files. */
 export declare function listWorkspaceDirectory(rootInput: string, pathInput: string | undefined, config: Config): Promise<WorkspaceListing>;
+export type SessionWorkspaceResolver = (sessionId: string) => string | undefined;
+/** Build the read-only HTTP handler around a Host-owned Session workspace resolver. */
+export declare function createWorkspaceEntriesHandler(resolveSessionWorkspace: SessionWorkspaceResolver, config: Config): (req: IncomingMessage, res: ServerResponse) => Promise<void>;
 export declare function apply(ctx: Context, config: Config): void;
 //# sourceMappingURL=index.d.ts.map

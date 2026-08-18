@@ -20,16 +20,9 @@
 
 - Node.js 版本应符合 DeepSeek Harness 的运行要求
 - pnpm
-- 已完成安装和构建的 DeepSeek Harness checkout
-- 本项目默认与 `deepseek-harness` 目录并列放置
+- 用于安装和运行插件的 DeepSeek Harness 环境
 
-推荐目录结构：
-
-```text
-workspace/
-├── deepseek-harness/
-└── dsh-workspace-view/
-```
+插件自身的安装、测试和构建使用已发布的依赖版本，不要求源码仓库与 `deepseek-harness` checkout 并列放置。只有将本地包安装到 DSH 或使用临时 Patch 启动时才需要提供 Harness 路径。
 
 ## 设计与架构
 
@@ -47,8 +40,9 @@ Host 不接受客户端指定工作区根目录。每次目录查询都会：
 1. 根据 Session id 从 Session Store 获取 `cwd`。
 2. 对工作区根目录和目标目录执行 `realpath`。
 3. 使用 `relative` 验证目标目录没有越出工作区。
-4. 按配置限制扫描量和返回条目数。
-5. 只向客户端返回稳定的公共错误信息。
+4. 打开目录后再次校验真实路径，拒绝验证与打开阶段之间发生的路径替换。
+5. 按配置限制扫描量和返回条目数。
+6. 只向客户端返回稳定的公共错误信息。
 
 该流程可阻止 `..` 路径穿越和符号链接逃逸。
 
@@ -138,7 +132,10 @@ pnpm test
 # 构建 Host 和 Client 产物
 pnpm run build
 
-# 检查发布内容
+# 验证已提交的 lib 产物与源码一致
+pnpm run check:dist
+
+# 检查发布内容；prepack 会先重新构建
 pnpm pack --dry-run
 ```
 
@@ -177,7 +174,7 @@ pnpm pack --dry-run
 - 被 `ignoredNames` 匹配的条目不会由 Host 返回。
 - 其他点文件仍会返回，但默认在界面中隐藏，可通过抽屉工具栏切换显示。
 
-当扫描或返回结果达到上限时，Client 会显示截断提示。
+当扫描或返回结果超过上限时，Client 会在对应目录层级显示截断提示。
 
 ## 安全模型
 
@@ -189,6 +186,7 @@ pnpm pack --dry-run
 - 客户端不能自行指定根目录
 - 目标目录必须位于工作区的真实路径之下
 - 符号链接不能用于逃逸工作区
+- 打开目录后再次验证真实路径，降低并发路径替换风险
 - Host 扫描和返回结果均有明确上限
 - 原始文件系统错误不会直接暴露给浏览器
 
@@ -207,7 +205,10 @@ pnpm pack --dry-run
 │       ├── WorkspaceFiles.tsx           # 文件树与抽屉界面
 │       └── WorkspaceFiles.module.css    # 组件样式
 ├── tests/
-│   └── host.spec.ts                     # 排序、截断和路径边界测试
+│   ├── client.spec.tsx                  # 请求取消、状态保留和焦点测试
+│   └── host.spec.ts                     # 路由、排序、截断和路径边界测试
+├── .github/workflows/ci.yml             # 类型、测试、构建和发布检查
+├── LICENSE
 ├── tsconfig.json
 └── tsdown.config.ts
 ```
@@ -223,4 +224,4 @@ pnpm pack --dry-run
 
 ## License
 
-MIT
+[MIT](./LICENSE)

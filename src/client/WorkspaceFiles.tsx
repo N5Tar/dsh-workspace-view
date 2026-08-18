@@ -1,7 +1,7 @@
 import {
-  useCallback, useEffect, useRef, useState, useSyncExternalStore,
+  useCallback, useEffect, useId, useRef, useState, useSyncExternalStore,
 } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import {
   IconChevronDownOutline14, IconChevronRightOutline14, IconCloseOutline16,
   IconCodeOutline16, IconFolderClose16, IconFolderOpen16, IconRefreshOutline16, Tooltip,
@@ -24,61 +24,93 @@ interface LevelState {
   error?: string
 }
 
+interface TreeCopy {
+  loading: string
+  empty: string
+  truncated: string
+}
+
 function basename(path: string): string {
   return path.replace(/[/\\]+$/, '').split(/[/\\]/).pop() ?? path
 }
 
+/** Whether candidate is the branch root or one of its descendants. */
+export function isPathInBranch(candidate: string, branch: string): boolean {
+  if (candidate === branch) return true
+  const separator = branch.includes('/') ? '/' : '\\'
+  return candidate.startsWith(`${branch}${separator}`)
+}
+
+/** Abort and forget every pending request owned by one collapsed branch. */
+export function abortBranchRequests(requests: Map<string, AbortController>, branch: string): void {
+  for (const [path, request] of requests) {
+    if (!isPathInBranch(path, branch)) continue
+    request.abort()
+    requests.delete(path)
+  }
+}
+
 function TreeRow({
-  entry, level, state, showHidden, onToggle,
+  entry, level, state, showHidden, copy, onToggle,
 }: {
   entry: WorkspaceEntry
   level: number
   state: ReadonlyMap<string, LevelState>
   showHidden: boolean
+  copy: TreeCopy
   onToggle: (entry: WorkspaceEntry) => void
 }) {
+  if (entry.hidden && !showHidden) return null
   const child = state.get(entry.path)
   const expanded = child !== undefined
-  if (entry.hidden && !showHidden) return null
   const isDirectory = entry.kind === 'directory'
+  const visibleChildren = child?.entries.filter(item => showHidden || !item.hidden) ?? []
+  const rowStyle = { '--tree-depth': level - 1 } as CSSProperties
+
   return (
-    <li role="none">
-      <button
-        type="button"
-        role="treeitem"
-        aria-level={level}
-        aria-expanded={isDirectory ? expanded : undefined}
-        className={css.treeRow}
-        style={{ '--tree-depth': level - 1 } as CSSProperties}
-        onClick={() => { if (isDirectory) onToggle(entry) }}
-      >
-        <span className={css.chevron} aria-hidden>
-          {isDirectory && (expanded
-            ? <IconChevronDownOutline14 size={12} />
-            : <IconChevronRightOutline14 size={12} />)}
-        </span>
-        <span className={css.fileIcon} aria-hidden>
-          {isDirectory
-            ? expanded ? <IconFolderOpen16 size={16} /> : <IconFolderClose16 size={16} />
-            : <IconCodeOutline16 size={16} />}
-        </span>
-        <span className={css.fileName}>{entry.name}</span>
-      </button>
+    <li>
+      {isDirectory
+        ? (
+            <button
+              type="button"
+              aria-expanded={expanded}
+              className={css.treeRow}
+              style={rowStyle}
+              onClick={() => { onToggle(entry) }}
+            >
+              <span className={css.chevron} aria-hidden>
+                {expanded ? <IconChevronDownOutline14 size={12} /> : <IconChevronRightOutline14 size={12} />}
+              </span>
+              <span className={css.fileIcon} aria-hidden>
+                {expanded ? <IconFolderOpen16 size={16} /> : <IconFolderClose16 size={16} />}
+              </span>
+              <span className={css.fileName}>{entry.name}</span>
+            </button>
+          )
+        : (
+            <div className={css.treeRow} style={rowStyle}>
+              <span className={css.chevron} aria-hidden />
+              <span className={css.fileIcon} aria-hidden><IconCodeOutline16 size={16} /></span>
+              <span className={css.fileName}>{entry.name}</span>
+            </div>
+          )}
       {isDirectory && child !== undefined && (
-        <ul role="group" className={css.treeGroup}>
-          {child.phase === 'loading' && <li className={css.inlineState}>Loading…</li>}
+        <ul className={css.treeGroup}>
+          {child.phase === 'loading' && <li className={css.inlineState}>{copy.loading}</li>}
           {child.phase === 'error' && <li role="alert" className={css.inlineError}>{child.error}</li>}
-          {child.phase === 'ready' && child.entries.map(item => (
+          {child.phase === 'ready' && visibleChildren.map(item => (
             <TreeRow
               key={item.path}
               entry={item}
               level={level + 1}
               state={state}
               showHidden={showHidden}
+              copy={copy}
               onToggle={onToggle}
             />
           ))}
-          {child.phase === 'ready' && child.entries.length === 0 && <li className={css.inlineState}>Empty</li>}
+          {child.phase === 'ready' && visibleChildren.length === 0 && <li className={css.inlineState}>{copy.empty}</li>}
+          {child.phase === 'ready' && child.truncated && <li className={css.inlineState}>{copy.truncated}</li>}
         </ul>
       )}
     </li>
@@ -95,15 +127,18 @@ async function fetchLevel(sessionId: string, path: string, signal: AbortSignal):
   return value
 }
 
-/** Additive frame overlay containing the current session's lazy file tree. */
+/** Additive frame overlay containing the current Session's lazy file drawer. */
 export function WorkspaceFilesOverlay({ controller, useSessions, t }: OverlayProps) {
   const panel = useSyncExternalStore(controller.subscribe, controller.getSnapshot)
   const sessionId = useSessions(sessions => sessions.current)
   const cwd = useSessions(sessions => sessionId === undefined ? undefined : sessions.byId[sessionId]?.cwd)
-  const rootRef = useRef<HTMLDivElement>(null)
   const requests = useRef(new Map<string, AbortController>())
   const [levels, setLevels] = useState<ReadonlyMap<string, LevelState>>(new Map())
   const [showHidden, setShowHidden] = useState(false)
+  const pendingFocus = useRef<'handle' | 'close' | undefined>(undefined)
+  const handleRef = useRef<HTMLButtonElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const titleId = useId()
 
   const load = useCallback((path: string, reset = false): void => {
     if (cwd === undefined || sessionId === undefined) return
@@ -142,66 +177,97 @@ export function WorkspaceFilesOverlay({ controller, useSessions, t }: OverlayPro
     })
   }, [cwd, sessionId])
 
+  // A Session/workspace change invalidates the complete tree; drawer visibility does not.
   useEffect(() => {
     for (const request of requests.current.values()) request.abort()
     requests.current.clear()
     setLevels(new Map())
-    if (panel.open && cwd !== undefined) load(cwd, true)
-  }, [cwd, panel.open, load])
+  }, [cwd, sessionId])
+
+  // Load only when the drawer is visible and this workspace has no retained root level.
+  useEffect(() => {
+    if (panel.open && cwd !== undefined && !levels.has(cwd)) load(cwd, true)
+  }, [cwd, levels, load, panel.open])
 
   useEffect(() => () => {
     for (const request of requests.current.values()) request.abort()
   }, [])
 
   useEffect(() => {
-    if (!panel.open) return
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') controller.setOpen(false)
+    if (pendingFocus.current === 'handle' && !panel.open) {
+      handleRef.current?.focus()
+      pendingFocus.current = undefined
+    } else if (pendingFocus.current === 'close' && panel.open) {
+      closeRef.current?.focus()
+      pendingFocus.current = undefined
     }
-    document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('keydown', onKey) }
-  }, [controller, panel.open])
+  }, [panel.open])
+
+  const collapseDrawer = (): void => {
+    pendingFocus.current = 'handle'
+    controller.setOpen(false)
+  }
+  const openDrawer = (): void => {
+    pendingFocus.current = 'close'
+    controller.setOpen(true)
+  }
 
   if (!panel.open) {
     return (
       <Tooltip label={t('action.label')} delayMs={400}>
         <button
+          ref={handleRef}
           type="button"
           className={css.drawerHandle}
           aria-label={t('action.label')}
           aria-expanded="false"
-          onClick={() => { controller.setOpen(true) }}
+          onClick={openDrawer}
         >
           <IconFolderOpen16 size={18} />
         </button>
       </Tooltip>
     )
   }
+
   const rootLevel = cwd === undefined ? undefined : levels.get(cwd)
   const visibleRootEntries = rootLevel?.entries.filter(entry => showHidden || !entry.hidden) ?? []
   const toggle = (entry: WorkspaceEntry): void => {
-    if (levels.has(entry.path)) {
-      setLevels(current => {
-        const next = new Map(current)
-        for (const path of next.keys()) {
-          if (path === entry.path || path.startsWith(`${entry.path}/`) || path.startsWith(`${entry.path}\\`)) next.delete(path)
-        }
-        return next
-      })
-    } else load(entry.path)
+    if (!levels.has(entry.path)) {
+      load(entry.path)
+      return
+    }
+    abortBranchRequests(requests.current, entry.path)
+    setLevels(current => {
+      const next = new Map(current)
+      for (const path of next.keys()) {
+        if (isPathInBranch(path, entry.path)) next.delete(path)
+      }
+      return next
+    })
+  }
+  const onDrawerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.defaultPrevented || event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+    collapseDrawer()
+  }
+  const copy: TreeCopy = {
+    loading: t('panel.directoryLoading'),
+    empty: t('panel.directoryEmpty'),
+    truncated: t('panel.truncated'),
   }
 
   return (
     <div
-      ref={rootRef}
       className={css.panel}
       role="dialog"
       aria-modal="false"
-      aria-labelledby="workspace-files-title"
+      aria-labelledby={titleId}
+      onKeyDown={onDrawerKeyDown}
     >
       <header className={css.header}>
         <div className={css.heading}>
-          <strong id="workspace-files-title">{t('panel.title')}</strong>
+          <strong id={titleId}>{t('panel.title')}</strong>
           {cwd !== undefined && <span title={cwd}>{basename(cwd)}</span>}
         </div>
         <div className={css.headerActions}>
@@ -228,7 +294,7 @@ export function WorkspaceFilesOverlay({ controller, useSessions, t }: OverlayPro
             </button>
           </Tooltip>
           <Tooltip label={t('panel.close')} delayMs={500}>
-            <button type="button" className={css.iconButton} aria-label={t('panel.close')} onClick={() => { controller.setOpen(false) }}>
+            <button ref={closeRef} type="button" className={css.iconButton} aria-label={t('panel.close')} onClick={collapseDrawer}>
               <IconCloseOutline16 size={15} />
             </button>
           </Tooltip>
@@ -251,9 +317,17 @@ export function WorkspaceFilesOverlay({ controller, useSessions, t }: OverlayPro
           <div className={css.empty}>{t('panel.empty')}</div>
         )}
         {cwd !== undefined && rootLevel?.phase === 'ready' && visibleRootEntries.length > 0 && (
-          <ul className={css.tree} role="tree" aria-label={`${t('panel.title')}: ${basename(cwd)}`}>
+          <ul className={css.tree} aria-label={`${t('panel.title')}: ${basename(cwd)}`}>
             {visibleRootEntries.map(entry => (
-              <TreeRow key={entry.path} entry={entry} level={1} state={levels} showHidden={showHidden} onToggle={toggle} />
+              <TreeRow
+                key={entry.path}
+                entry={entry}
+                level={1}
+                state={levels}
+                showHidden={showHidden}
+                copy={copy}
+                onToggle={toggle}
+              />
             ))}
           </ul>
         )}

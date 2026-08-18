@@ -1,6 +1,7 @@
 /** Host half: a workspace-confined, one-level file listing endpoint. */
 import { opendir, realpath } from 'node:fs/promises'
 import { isAbsolute, relative, resolve } from 'node:path'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import Schema from '@deepseek-ai/schemastery'
@@ -55,12 +56,26 @@ export async function listWorkspaceDirectory(
   const { root, path } = await resolveWorkspaceDirectory(rootInput, pathInput)
   const ignored = new Set(config.ignoredNames)
   const rows: WorkspaceEntry[] = []
-  const scanLimit = Math.max(config.maxEntries, config.maxScannedEntries)
+  const scanLimit = config.maxScannedEntries
   let scanned = 0
   let scanLimited = false
   const directory = await opendir(path)
+  // Revalidate after opening. Enumeration stays bound to this directory handle;
+  // a path replacement observed between realpath() and opendir() is rejected.
+  try {
+    if (await realpath(path) !== path) {
+      throw new Error('requested path changed during validation')
+    }
+  } catch (error) {
+    await directory.close().catch(() => undefined)
+    throw error
+  }
   for await (const entry of directory) {
     scanned += 1
+    if (scanned > scanLimit) {
+      scanLimited = true
+      break
+    }
     if (!ignored.has(entry.name)) {
       rows.push({
         name: entry.name,
@@ -68,10 +83,6 @@ export async function listWorkspaceDirectory(
         kind: entry.isDirectory() ? 'directory' : 'file',
         hidden: entry.name.startsWith('.'),
       })
-    }
-    if (scanned >= scanLimit) {
-      scanLimited = true
-      break
     }
   }
   rows.sort((a, b) => {
@@ -86,41 +97,55 @@ export async function listWorkspaceDirectory(
   }
 }
 
-function sendJson(res: import('node:http').ServerResponse, status: number, value: unknown): void {
+function sendJson(res: ServerResponse, status: number, value: unknown): void {
   res.statusCode = status
   res.setHeader('content-type', 'application/json; charset=utf-8')
   res.setHeader('cache-control', 'no-store')
   res.end(JSON.stringify(value))
 }
 
+export type SessionWorkspaceResolver = (sessionId: string) => string | undefined
+
+/** Build the read-only HTTP handler around a Host-owned Session workspace resolver. */
+export function createWorkspaceEntriesHandler(
+  resolveSessionWorkspace: SessionWorkspaceResolver,
+  config: Config,
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  return async (req, res) => {
+    if (req.method !== 'GET') {
+      res.setHeader('allow', 'GET')
+      sendJson(res, 405, { error: 'method not allowed' })
+      return
+    }
+    try {
+      const url = new URL(req.url ?? '/', 'http://localhost')
+      const sessionId = url.searchParams.get('sessionId')
+      const path = url.searchParams.get('path') ?? undefined
+      if (sessionId === null || sessionId.trim() === '') {
+        sendJson(res, 400, { error: 'session is required' })
+        return
+      }
+      const root = resolveSessionWorkspace(sessionId)
+      if (root === undefined) {
+        sendJson(res, 404, { error: 'workspace unavailable' })
+        return
+      }
+      sendJson(res, 200, await listWorkspaceDirectory(root, path, config))
+    } catch (error) {
+      const outside = error instanceof Error && error.message.includes('outside the workspace')
+      sendJson(res, outside ? 403 : 400, { error: outside ? 'path is outside the workspace' : 'directory unavailable' })
+    }
+  }
+}
+
 export function apply(ctx: Context, config: Config): void {
+  const handler = createWorkspaceEntriesHandler(
+    sessionId => ctx.sessions.get(SessionId(sessionId))?.header.cwd,
+    config,
+  )
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: '/api/workspace-view/entries',
-    async handler(req, res) {
-      if (req.method !== 'GET') {
-        res.setHeader('allow', 'GET')
-        sendJson(res, 405, { error: 'method not allowed' })
-        return
-      }
-      try {
-        const url = new URL(req.url ?? '/', 'http://localhost')
-        const sessionId = url.searchParams.get('sessionId')
-        const path = url.searchParams.get('path') ?? undefined
-        if (sessionId === null || sessionId.trim() === '') {
-          sendJson(res, 400, { error: 'session is required' })
-          return
-        }
-        const root = ctx.sessions.get(SessionId(sessionId))?.header.cwd
-        if (root === undefined) {
-          sendJson(res, 404, { error: 'workspace unavailable' })
-          return
-        }
-        sendJson(res, 200, await listWorkspaceDirectory(root, path, config))
-      } catch (error) {
-        const outside = error instanceof Error && error.message.includes('outside the workspace')
-        sendJson(res, outside ? 403 : 400, { error: outside ? 'path is outside the workspace' : 'directory unavailable' })
-      }
-    },
+    handler,
   }), 'workspace-view: file listing route')
 }

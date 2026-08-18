@@ -4,6 +4,8 @@ export declare const en: {
     readonly 'panel.noSession': "Open a session to browse its workspace.";
     readonly 'panel.empty': "This directory is empty.";
     readonly 'panel.loading': "Loading files";
+    readonly 'panel.directoryLoading': "Loading…";
+    readonly 'panel.directoryEmpty': "This directory is empty.";
     readonly 'panel.refresh': "Refresh";
     readonly 'panel.close': "Close file tree";
     readonly 'panel.showHidden': "Show hidden files";
