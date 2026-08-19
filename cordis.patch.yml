@@ -4,6 +4,7 @@
       config:
         maxEntries: 500
         maxScannedEntries: 10000
+        maxConcurrentScans: 8
         ignoredNames:
           - .git
           - node_modules

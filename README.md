@@ -1,4 +1,10 @@
-# dsh-workspace-view
+<p align="center">
+  <img src="./assets/dsh-workspace-view-logo.png" width="180" alt="dsh-workspace-view logo">
+</p>
+
+<h1 align="center">dsh-workspace-view</h1>
+
+<p align="center"><strong>简体中文</strong> · <a href="./README_en.md">English</a></p>
 
 `dsh-workspace-view` 是一个面向 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Web GUI 的工作区文件浏览插件。它在页面右侧提供一个默认展开的文件树抽屉，用于查看当前会话所属工作区的目录与文件。
 
@@ -143,9 +149,10 @@ pnpm pack --dry-run
 
 本项目是 Harness checkout 之外的外部插件，不属于 Harness 自带 `pnpm run dev:web` 的 workspace 扫描范围。
 
-- 修改 Client 代码后：重新运行 `pnpm run build`，然后刷新页面；如果 Client manifest 仍使用旧 rev，需要重启 DSH Web。
+- 修改 Client 代码后：先运行 `pnpm run build`。对于外部插件，可靠的生效方式仍是重启当前 DSH Web 进程，再刷新页面。
+- 只有在已确认 `pnpm run dev:web` watcher 正在重建本插件，并且其 HMR receiver 连接到当前 DSH 进程时，才能依赖自动更新。
 - 修改 Host 代码、插件配置或 `package.json` 中的 `dsh.client` 元数据后：必须重启 DSH Web。
-- 启动另一个独立 Vite server 不会更新已经运行在 `127.0.0.1:3080` 的 DSH GUI。
+- 单独启动另一个 Vite server 不会重算当前进程的 Client manifest，也不会更新已经运行在 `127.0.0.1:3080` 的 GUI。
 
 ## 配置
 
@@ -158,6 +165,7 @@ pnpm pack --dry-run
       config:
         maxEntries: 500
         maxScannedEntries: 10000
+        maxConcurrentScans: 8
         ignoredNames:
           - .git
           - node_modules
@@ -167,6 +175,7 @@ pnpm pack --dry-run
 | --- | --- | --- | --- | --- |
 | `maxEntries` | `number` | `500` | `1`–`5000` | 每层最多返回给 Client 的条目数 |
 | `maxScannedEntries` | `number` | `10000` | `1`–`50000` | Host 每层最多扫描的目录项数量，用于限制超大目录的 CPU 与内存消耗 |
+| `maxConcurrentScans` | `number` | `8` | `1`–`64` | Host 同时执行的目录扫描上限；超出时返回 HTTP 429 |
 | `ignoredNames` | `string[]` | `['.git', 'node_modules']` | — | Host 完全忽略的文件或目录名称 |
 
 `ignoredNames` 与隐藏文件开关的行为不同：
@@ -184,18 +193,22 @@ pnpm pack --dry-run
 
 - 工作区根目录由 Host Session Store 决定
 - 客户端不能自行指定根目录
-- 目标目录必须位于工作区的真实路径之下
-- 符号链接不能用于逃逸工作区
-- 打开目录后再次验证真实路径，降低并发路径替换风险
-- Host 扫描和返回结果均有明确上限
+- 常规路径和静态符号链接解析必须位于工作区的真实路径之下
+- 打开目录后再次验证真实路径，降低验证与枚举之间的并发路径替换风险
+- 受 Node.js 跨平台目录 API 限制，该检查不是 `openat` 式原子能力边界；不应把可由不受信任本地进程并发改写的工作区作为强隔离沙箱
+- Host 对单次扫描、返回数量和并发扫描数均设有明确上限
+- HTTP 客户端中断请求后，Host 会停止对应扫描
 - 原始文件系统错误不会直接暴露给浏览器
 
 ## 项目结构
 
 ```text
 .
+├── assets/
+│   └── dsh-workspace-view-logo.png       # 仓库 Logo
 ├── cordis.patch.yml
 ├── package.json
+├── README_en.md
 ├── src/
 │   ├── index.ts                         # Host 插件与目录查询接口
 │   └── client/
@@ -220,6 +233,8 @@ pnpm pack --dry-run
 - 当前版本只浏览文件树，不读取或预览文件内容。
 - 文件系统发生变化后需要手动刷新。
 - 大型目录达到配置上限时只显示部分条目。
+- 抽屉通过 `shell.overlay` 实现，会覆盖页面最右侧区域，而不会参与 DSH 核心列宽求解。
+- 对可由恶意本地进程并发替换的工作区路径，仍需未来的原子 Host 文件系统能力才能提供强隔离。
 - 外部插件开发模式不具备 Harness workspace package 的完整自动重建体验。
 
 ## License

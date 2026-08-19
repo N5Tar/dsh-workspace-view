@@ -6,6 +6,7 @@ export declare const inject: string[];
 export interface Config {
     maxEntries: number;
     maxScannedEntries: number;
+    maxConcurrentScans: number;
     ignoredNames: string[];
 }
 export declare const Config: Schema<Config>;
@@ -27,7 +28,7 @@ export declare function resolveWorkspaceDirectory(rootInput: string, pathInput?:
     path: string;
 }>;
 /** List one directory level, sorting directories before files. */
-export declare function listWorkspaceDirectory(rootInput: string, pathInput: string | undefined, config: Config): Promise<WorkspaceListing>;
+export declare function listWorkspaceDirectory(rootInput: string, pathInput: string | undefined, config: Config, signal?: AbortSignal): Promise<WorkspaceListing>;
 export type SessionWorkspaceResolver = (sessionId: string) => string | undefined;
 /** Build the read-only HTTP handler around a Host-owned Session workspace resolver. */
 export declare function createWorkspaceEntriesHandler(resolveSessionWorkspace: SessionWorkspaceResolver, config: Config): (req: IncomingMessage, res: ServerResponse) => Promise<void>;

@@ -117,13 +117,38 @@ function TreeRow({
   )
 }
 
-async function fetchLevel(sessionId: string, path: string, signal: AbortSignal): Promise<WorkspaceListing> {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function isWorkspaceListing(value: unknown): value is WorkspaceListing {
+  if (!isRecord(value) || typeof value.root !== 'string' || typeof value.path !== 'string'
+    || typeof value.truncated !== 'boolean' || !Array.isArray(value.entries)) return false
+  return value.entries.every(entry => isRecord(entry)
+    && typeof entry.name === 'string'
+    && typeof entry.path === 'string'
+    && (entry.kind === 'directory' || entry.kind === 'file')
+    && typeof entry.hidden === 'boolean')
+}
+
+async function fetchLevel(
+  sessionId: string,
+  path: string,
+  signal: AbortSignal,
+  fallbackError: string,
+): Promise<WorkspaceListing> {
   const query = new URLSearchParams({ sessionId, path })
   const response = await fetch(`/api/workspace-view/entries?${query.toString()}`, { signal })
-  const value = await response.json() as WorkspaceListing | { error?: string }
-  if (!response.ok || !('entries' in value)) {
-    throw new Error('error' in value && value.error !== undefined ? value.error : `Request failed (${response.status})`)
+  let value: unknown
+  try {
+    value = await response.json()
+  } catch {
+    throw new Error(fallbackError)
   }
+  if (!response.ok) {
+    throw new Error(isRecord(value) && typeof value.error === 'string' ? value.error : fallbackError)
+  }
+  if (!isWorkspaceListing(value)) throw new Error(fallbackError)
   return value
 }
 
@@ -155,7 +180,7 @@ export function WorkspaceFilesOverlay({ controller, useSessions, t }: OverlayPro
       next.set(path, { phase: 'loading', entries: [], truncated: false })
       return next
     })
-    void fetchLevel(sessionId, path, request.signal).then((listing) => {
+    void fetchLevel(sessionId, path, request.signal, t('panel.loadError')).then((listing) => {
       if (request.signal.aborted || requests.current.get(path) !== request) return
       setLevels(current => {
         const next = new Map(current)
@@ -175,7 +200,7 @@ export function WorkspaceFilesOverlay({ controller, useSessions, t }: OverlayPro
     }).finally(() => {
       if (requests.current.get(path) === request) requests.current.delete(path)
     })
-  }, [cwd, sessionId])
+  }, [cwd, sessionId, t])
 
   // A Session/workspace change invalidates the complete tree; drawer visibility does not.
   useEffect(() => {

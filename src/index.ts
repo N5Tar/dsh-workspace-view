@@ -13,12 +13,14 @@ export const inject = ['webServer', 'sessions']
 export interface Config {
   maxEntries: number
   maxScannedEntries: number
+  maxConcurrentScans: number
   ignoredNames: string[]
 }
 
 export const Config: Schema<Config> = Schema.object({
   maxEntries: Schema.number().min(1).max(5000).default(500),
   maxScannedEntries: Schema.number().min(1).max(50000).default(10000),
+  maxConcurrentScans: Schema.number().min(1).max(64).default(8),
   ignoredNames: Schema.array(Schema.string()).default(['.git', 'node_modules']),
 })
 
@@ -52,8 +54,11 @@ export async function listWorkspaceDirectory(
   rootInput: string,
   pathInput: string | undefined,
   config: Config,
+  signal?: AbortSignal,
 ): Promise<WorkspaceListing> {
+  signal?.throwIfAborted()
   const { root, path } = await resolveWorkspaceDirectory(rootInput, pathInput)
+  signal?.throwIfAborted()
   const ignored = new Set(config.ignoredNames)
   const rows: WorkspaceEntry[] = []
   const scanLimit = config.maxScannedEntries
@@ -71,6 +76,7 @@ export async function listWorkspaceDirectory(
     throw error
   }
   for await (const entry of directory) {
+    signal?.throwIfAborted()
     scanned += 1
     if (scanned > scanLimit) {
       scanLimited = true
@@ -111,12 +117,16 @@ export function createWorkspaceEntriesHandler(
   resolveSessionWorkspace: SessionWorkspaceResolver,
   config: Config,
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  let activeScans = 0
   return async (req, res) => {
     if (req.method !== 'GET') {
       res.setHeader('allow', 'GET')
       sendJson(res, 405, { error: 'method not allowed' })
       return
     }
+    let controller: AbortController | undefined
+    let counted = false
+    const onAborted = (): void => { controller?.abort() }
     try {
       const url = new URL(req.url ?? '/', 'http://localhost')
       const sessionId = url.searchParams.get('sessionId')
@@ -130,10 +140,24 @@ export function createWorkspaceEntriesHandler(
         sendJson(res, 404, { error: 'workspace unavailable' })
         return
       }
-      sendJson(res, 200, await listWorkspaceDirectory(root, path, config))
+      if (activeScans >= config.maxConcurrentScans) {
+        res.setHeader('retry-after', '1')
+        sendJson(res, 429, { error: 'workspace scanner is busy' })
+        return
+      }
+      controller = new AbortController()
+      req.once('aborted', onAborted)
+      activeScans += 1
+      counted = true
+      const listing = await listWorkspaceDirectory(root, path, config, controller.signal)
+      if (!controller.signal.aborted) sendJson(res, 200, listing)
     } catch (error) {
+      if (controller?.signal.aborted) return
       const outside = error instanceof Error && error.message.includes('outside the workspace')
       sendJson(res, outside ? 403 : 400, { error: outside ? 'path is outside the workspace' : 'directory unavailable' })
+    } finally {
+      if (counted) activeScans -= 1
+      req.off('aborted', onAborted)
     }
   }
 }

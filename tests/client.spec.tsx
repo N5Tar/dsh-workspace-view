@@ -30,6 +30,7 @@ const labels: Record<string, string> = {
   'panel.loading': 'Loading',
   'panel.directoryLoading': 'Loading directory',
   'panel.directoryEmpty': 'Empty directory',
+  'panel.loadError': 'Unable to load this directory.',
   'panel.refresh': 'Refresh',
   'panel.close': 'Close file tree',
   'panel.showHidden': 'Show hidden',
@@ -150,6 +151,39 @@ describe('workspace drawer request state', () => {
     expect(document.activeElement).toBe(reopenedClose)
     expect(container.textContent).toContain('kept.txt')
     expect(fetchMock).toHaveBeenCalledTimes(1)
+    act(() => { root.unmount() })
+  })
+
+  it('shows truncation for an expanded child directory', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const path = new URL(String(input), 'http://localhost').searchParams.get('path')
+      return response(path === cwd
+        ? {
+            root: cwd,
+            path: cwd,
+            entries: [{ name: 'limited', path: `${cwd}/limited`, kind: 'directory', hidden: false }],
+            truncated: false,
+          }
+        : { root: cwd, path: `${cwd}/limited`, entries: [], truncated: true })
+    })
+    const { container, root } = renderDrawer()
+    await flush()
+    const folder = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('limited'))
+    act(() => { folder?.click() })
+    await flush()
+    expect(container.textContent).toContain('Truncated')
+    act(() => { root.unmount() })
+  })
+
+  it('maps malformed Host payloads to a stable localized error', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ entries: 'invalid' }),
+    } as Response)
+    const { container, root } = renderDrawer()
+    await flush()
+    expect(container.textContent).toContain('Unable to load this directory.')
     act(() => { root.unmount() })
   })
 })

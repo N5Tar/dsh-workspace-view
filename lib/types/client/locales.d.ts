@@ -6,6 +6,7 @@ export declare const en: {
     readonly 'panel.loading': "Loading files";
     readonly 'panel.directoryLoading': "Loading…";
     readonly 'panel.directoryEmpty': "This directory is empty.";
+    readonly 'panel.loadError': "Unable to load this directory.";
     readonly 'panel.refresh': "Refresh";
     readonly 'panel.close': "Close file tree";
     readonly 'panel.showHidden': "Show hidden files";

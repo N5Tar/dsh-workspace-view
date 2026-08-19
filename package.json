@@ -64,7 +64,7 @@
     "typescript": "^6.0.3",
     "vitest": "^4.1.8"
   },
-  "files": ["lib/index.js", "lib/client.js", "lib/client.js.map", "lib/types/**/*.d.ts", "cordis.patch.yml", "LICENSE"],
+  "files": ["lib/index.js", "lib/client.js", "lib/client.js.map", "lib/types/**/*.d.ts", "cordis.patch.yml", "LICENSE", "README_en.md", "assets/*.png"],
   "keywords": ["deepseek-harness", "dsh-plugin", "workspace", "file-tree"],
   "repository": {
     "type": "git",

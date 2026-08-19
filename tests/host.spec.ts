@@ -1,5 +1,6 @@
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { EventEmitter } from 'node:events'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -7,7 +8,7 @@ import {
   createWorkspaceEntriesHandler, listWorkspaceDirectory, resolveWorkspaceDirectory,
 } from '../src/index.ts'
 
-const config = { maxEntries: 100, maxScannedEntries: 1000, ignoredNames: ['node_modules'] }
+const config = { maxEntries: 100, maxScannedEntries: 1000, maxConcurrentScans: 8, ignoredNames: ['node_modules'] }
 const temporaryDirectories: string[] = []
 
 async function temporaryDirectory(prefix: string): Promise<string> {
@@ -33,7 +34,7 @@ async function request(
 ): Promise<TestResponse> {
   const headers: TestResponse['headers'] = {}
   let bodyText = ''
-  const req = { method, url } as IncomingMessage
+  const req = Object.assign(new EventEmitter(), { method, url }) as IncomingMessage
   const res = {
     statusCode: 0,
     setHeader(name: string, value: string | number | readonly string[]) { headers[name.toLowerCase()] = value },
@@ -76,7 +77,7 @@ describe('workspace listing', () => {
     const root = await temporaryDirectory('dsh-workspace-limit-')
     await writeFile(join(root, 'a'), '')
     await writeFile(join(root, 'b'), '')
-    const result = await listWorkspaceDirectory(root, undefined, { maxEntries: 1, maxScannedEntries: 100, ignoredNames: [] })
+    const result = await listWorkspaceDirectory(root, undefined, { maxEntries: 1, maxScannedEntries: 100, maxConcurrentScans: 8, ignoredNames: [] })
     expect(result.entries).toHaveLength(1)
     expect(result.truncated).toBe(true)
   })
@@ -85,7 +86,7 @@ describe('workspace listing', () => {
     const root = await temporaryDirectory('dsh-workspace-exact-limit-')
     await writeFile(join(root, 'a'), '')
     await writeFile(join(root, 'b'), '')
-    const result = await listWorkspaceDirectory(root, undefined, { maxEntries: 100, maxScannedEntries: 2, ignoredNames: [] })
+    const result = await listWorkspaceDirectory(root, undefined, { maxEntries: 100, maxScannedEntries: 2, maxConcurrentScans: 8, ignoredNames: [] })
     expect(result.entries).toHaveLength(2)
     expect(result.truncated).toBe(false)
   })
@@ -95,7 +96,7 @@ describe('workspace listing', () => {
     await writeFile(join(root, 'a'), '')
     await writeFile(join(root, 'b'), '')
     await writeFile(join(root, 'c'), '')
-    const result = await listWorkspaceDirectory(root, undefined, { maxEntries: 100, maxScannedEntries: 2, ignoredNames: [] })
+    const result = await listWorkspaceDirectory(root, undefined, { maxEntries: 100, maxScannedEntries: 2, maxConcurrentScans: 8, ignoredNames: [] })
     expect(result.entries).toHaveLength(2)
     expect(result.truncated).toBe(true)
   })
@@ -134,6 +135,17 @@ describe('workspace entries route', () => {
     const result = await request(handler, 'GET', `/api/workspace-view/entries?${query.toString()}`)
     expect(result.status).toBe(200)
     expect(result.body).toMatchObject({ root: await realpath(root), entries: [{ name: 'inside.txt' }] })
+  })
+
+  it('rejects scans above the configured concurrency ceiling', async () => {
+    const root = await temporaryDirectory('dsh-workspace-route-busy-')
+    const handler = createWorkspaceEntriesHandler(() => root, { ...config, maxConcurrentScans: 0 })
+    const result = await request(handler, 'GET', '/api/workspace-view/entries?sessionId=known')
+    expect(result).toMatchObject({
+      status: 429,
+      headers: { 'retry-after': '1' },
+      body: { error: 'workspace scanner is busy' },
+    })
   })
 
   it('rejects Session-bound path escapes without exposing native errors', async () => {
